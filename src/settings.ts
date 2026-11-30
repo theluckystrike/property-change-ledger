@@ -1,5 +1,5 @@
-import { PluginSettingTab, type SettingDefinitionItem } from 'obsidian';
-import { sponsorsSettingItems } from './license/github-obsidian';
+import { PluginSettingTab, type SettingDefinitionItem, type Setting } from 'obsidian';
+import { sponsorsSettingItems, proNoticeKind, renderProValueCard } from './license/github-obsidian';
 import { PRO_UI } from './pro';
 import type LedgerPlugin from './main';
 import { helloSettingItems } from './hello/settings';
@@ -27,7 +27,7 @@ export class LedgerSettingTab extends PluginSettingTab {
 			{ name: 'Watch folder and exact keys', desc: `${this.plugin.settings.folder || 'Vault root'} • ${this.plugin.settings.keys}`, render: setting => { setting.addButton(b => b.setButtonText('Set watch').onClick(() => this.plugin.openWatch())); } },
 			{ name: 'Local ledger', desc: this.plugin.settings.ledger + '. Values can contain private data. This file is ordinary vault data.' },
 			{ name: 'Pending writes', desc: `${this.plugin.writer.pending} pending. A failed write stays in memory until retry or plugin unload.`, render: setting => { setting.addButton(b => b.setButtonText('Retry').onClick(() => this.plugin.flush())); } },
-			...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
+			{ name: 'Pro catalog value', visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'property-change-ledger', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
 		];
 	}
 }
