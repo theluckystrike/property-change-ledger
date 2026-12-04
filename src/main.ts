@@ -1,7 +1,7 @@
 import { Modal, Notice, Plugin, TFile, normalizePath } from 'obsidian';
 import type { SponsorsManager } from './license/index';
 import { createGitHubSponsors } from './license/github-obsidian';
-import { Observer, SerialWriter, HEADER, csv, filterRecords, keyList, movedPath, readRecords, recordBlock, type Change, type Watch } from './ledger';
+import { Observer, SerialWriter, HEADER, csv, filterRecords, isLedgerContent, keyList, movedPath, readRecords, recordBlock, type Change, type Watch } from './ledger';
 import { SPONSORS, bindPro, isPro, resetPro, proNotice } from './pro';
 import { DEFAULT_SETTINGS, LedgerSettingTab, normalizeSettings, type LedgerSettings } from './settings';
 import { HistoryModal, WatchModal } from './ui';
@@ -40,6 +40,7 @@ export default class PropertyChangeLedgerPlugin extends Plugin {
 			if (changes.length) void this.append(changes);
 		}));
 		this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+			if (this.stopped) return;
 			const ledger = movedPath(this.settings.ledger, oldPath, file.path);
 			const folder = this.settings.folder ? movedPath(this.settings.folder, oldPath, file.path) : null;
 			if (ledger !== null || folder !== null) {
@@ -50,7 +51,7 @@ export default class PropertyChangeLedgerPlugin extends Plugin {
 			const moved = file instanceof TFile ? [file] : this.app.vault.getMarkdownFiles().filter(f => f.path.startsWith(file.path + '/'));
 			for (const f of moved) { const cache = this.app.metadataCache.getFileCache(f); if (cache) this.observer.seed(f.path, cache.frontmatter ?? {}); }
 		}));
-		this.registerEvent(this.app.vault.on('delete', file => this.observer.delete(file.path)));
+		this.registerEvent(this.app.vault.on('delete', file => { if (!this.stopped) this.observer.delete(file.path); }));
 		this.app.workspace.onLayoutReady(() => {
 			if (this.stopped) return;
 			this.setBaseline();
@@ -58,7 +59,7 @@ export default class PropertyChangeLedgerPlugin extends Plugin {
 			this.registerInterval(window.setInterval(() => { void this.pro?.refresh(); }, 6 * 60 * 60 * 1000));
 		});
 	}
-	onunload(): void { this.stopped = true; this.ready = false; this.closeModal(); resetPro(); }
+	onunload(): void { this.stopped = true; this.ready = false; this.closeModal(); this.tab = null; this.pro = null; resetPro(); }
 	async loadSettings(): Promise<void> { this.settings = normalizeSettings(await this.loadData() as unknown); }
 	async saveSettings(): Promise<void> { await this.saveData(this.settings); this.tab?.update(); }
 	setBaseline(): void {
@@ -71,12 +72,15 @@ export default class PropertyChangeLedgerPlugin extends Plugin {
 		this.ready = true;
 	}
 	async applyWatch(watch: { folder: string; keys: string; ledger: string }): Promise<void> {
-		const folder = watch.folder.trim() ? normalizePath(watch.folder.trim()) : '';
-		const ledger = normalizePath(watch.ledger.trim());
-		if (!ledger.endsWith('.md') || ledger.split('/').some(p => p === '..' || p === '.') || folder.split('/').some(p => p === '..' || p === '.')) throw new Error('Use a vault path and a Markdown ledger ending in .md.');
+		const rawFolder = watch.folder.trim().replace(/\\/g, '/');
+		const rawLedger = watch.ledger.trim().replace(/\\/g, '/');
+		const folder = rawFolder ? normalizePath(rawFolder) : '';
+		const ledger = normalizePath(rawLedger);
+		const invalid = (p: string) => /^[A-Za-z]:/.test(p) || p.split('/').some(seg => seg === '..' || seg === '.');
+		if (!ledger.endsWith('.md') || ledger === '.md' || ledger.endsWith('/.md') || invalid(rawLedger) || (rawFolder && invalid(rawFolder))) throw new Error('Use a vault path and a Markdown ledger ending in .md.');
 		if (!keyList(watch.keys).length) throw new Error('Set at least one exact property key.');
 		const existingLedger = this.app.vault.getFileByPath(ledger);
-		if (existingLedger && !(await this.app.vault.read(existingLedger)).startsWith('# Property change ledger\n')) throw new Error('Use a new ledger path. The selected path already has an unrelated note.');
+		if (existingLedger && !isLedgerContent(await this.app.vault.read(existingLedger))) throw new Error('Use a new ledger path. The selected path already has an unrelated note.');
 		Object.assign(this.settings, { folder, keys: keyList(watch.keys).join(', '), ledger });
 		this.setBaseline(); await this.saveSettings();
 	}
@@ -91,7 +95,7 @@ export default class PropertyChangeLedgerPlugin extends Plugin {
 			const block = recordBlock(records);
 			const existing = this.app.vault.getAbstractFileByPath(path);
 			if (existing && !(existing instanceof TFile)) throw new Error('The ledger path is a folder.');
-			if (existing instanceof TFile) await this.app.vault.process(existing, text => { if (!text.startsWith('# Property change ledger\n')) throw new Error('The ledger path has an unrelated note. Set a new ledger path.'); return text + (text.endsWith('\n') ? '' : '\n') + block; });
+			if (existing instanceof TFile) await this.app.vault.process(existing, text => { if (!isLedgerContent(text)) throw new Error('The ledger path has an unrelated note. Set a new ledger path.'); return text + (text.endsWith('\n') ? '' : '\n') + block; });
 			else { await this.parents(path); await this.app.vault.create(path, HEADER + block); }
 		});
 		if (this.writer.error) new Notice('Ledger write failed. Pending records are in memory. Use retry pending ledger writes before you close Obsidian.');

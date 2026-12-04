@@ -1,21 +1,33 @@
 export type Value = { missing: true } | { value: unknown };
 export interface Change { time: string; path: string; key: string; old: Value; new: Value }
 export interface Watch { folder: string; keys: string[]; ledger: string }
-export function keyList(text: string): string[] { return [...new Set(text.split(/[,\n]/).map(k => k.trim()).filter(Boolean))]; }
+export function keyList(text: string): string[] {
+	if (typeof text !== 'string') return [];
+	return [...new Set(text.split(/[,\r\n]/).map(k => k.trim()).filter(Boolean))];
+}
 /** The path after a rename of oldPath to newPath, or null when the rename does not touch it. */
 export function movedPath(path: string, oldPath: string, newPath: string): string | null {
-	return path === oldPath || path.startsWith(oldPath + '/') ? newPath + path.slice(oldPath.length) : null;
+	const p = path.replace(/\\/g, '/');
+	const oldP = oldPath.replace(/\\/g, '/');
+	const newP = newPath.replace(/\\/g, '/');
+	return p === oldP || p.startsWith(oldP + '/') ? newP + p.slice(oldP.length) : null;
 }
 export function selected(path: string, watch: Watch): boolean {
-	return path.endsWith('.md') && path !== watch.ledger && (!watch.folder || path.startsWith(watch.folder + '/'));
+	const p = path.replace(/\\/g, '/');
+	const ledger = watch.ledger.replace(/\\/g, '/');
+	const folder = watch.folder.replace(/\\/g, '/').replace(/\/+$/, '');
+	return p.endsWith('.md') && p !== ledger && (!folder || p.startsWith(folder + '/'));
 }
 function stable(value: unknown): unknown {
+	if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+	if (typeof value === 'number' && !Number.isFinite(value)) return null;
 	if (Array.isArray(value)) return value.map(stable);
 	if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, stable(v)]));
 	return value;
 }
 export function snapshot(props: Record<string, unknown>, keys: string[]): Map<string, Value> {
-	return new Map(keys.map(key => [key, Object.prototype.hasOwnProperty.call(props, key) && props[key] !== undefined ? { value: stable(props[key]) } : { missing: true }]));
+	const safeProps = props && typeof props === 'object' ? props : {};
+	return new Map(keys.map(key => [key, Object.prototype.hasOwnProperty.call(safeProps, key) && safeProps[key] !== undefined ? { value: stable(safeProps[key]) } : { missing: true }]));
 }
 export class Observer {
 	readonly baseline = new Map<string, Map<string, Value>>();
@@ -46,11 +58,17 @@ export class Observer {
 	}
 }
 export const HEADER = '# Property change ledger\n\nObserved on this device. Times are UTC. Initial values are not changes.\nA missing property is {"missing":true}; a present property is {"value":...}.\n\n';
+export function isLedgerContent(text: string): boolean {
+	if (typeof text !== 'string') return false;
+	const clean = text.startsWith('\uFEFF') ? text.slice(1) : text;
+	return /^# Property change ledger\r?\n/.test(clean);
+}
 export function recordBlock(records: Change[]): string { return records.map(r => '```json\n' + JSON.stringify(r) + '\n```\n\n').join(''); }
 function isValue(v: unknown): v is Value { return !!v && typeof v === 'object' && (('missing' in v && v.missing === true) || 'value' in v); }
 export function readRecords(text: string): Change[] {
+	if (typeof text !== 'string' || !text) return [];
 	const records: Change[] = [];
-	for (const match of text.matchAll(/```json\n([^\n]+)\n```/g)) {
+	for (const match of text.matchAll(/```json\r?\n([^\r\n]+)\r?\n```/g)) {
 		try {
 			const r = JSON.parse(match[1]!) as Partial<Change>;
 			if (typeof r.time === 'string' && typeof r.path === 'string' && typeof r.key === 'string' && isValue(r.old) && isValue(r.new)) records.push(r as Change);

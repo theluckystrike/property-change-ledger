@@ -8,10 +8,12 @@ export interface LedgerSettings { folder: string; keys: string; ledger: string; 
 export const DEFAULT_SETTINGS: LedgerSettings = { folder: 'Notes', keys: 'status, due', ledger: 'Property history.md', profiles: [] };
 export function normalizeSettings(saved: unknown): LedgerSettings {
 	const s = saved && typeof saved === 'object' ? saved as Partial<LedgerSettings> : {};
+	const rawLedger = typeof s.ledger === 'string' ? s.ledger.trim().replace(/\\/g, '/') : '';
+	const validLedger = rawLedger.endsWith('.md') && rawLedger !== '.md' && !rawLedger.endsWith('/.md') && !rawLedger.split('/').some(seg => seg === '..' || seg === '.');
 	return {
-		folder: typeof s.folder === 'string' ? s.folder : DEFAULT_SETTINGS.folder,
+		folder: typeof s.folder === 'string' ? s.folder.trim().replace(/\\/g, '/').replace(/\/+$/, '') : DEFAULT_SETTINGS.folder,
 		keys: typeof s.keys === 'string' ? s.keys : DEFAULT_SETTINGS.keys,
-		ledger: typeof s.ledger === 'string' && s.ledger.endsWith('.md') ? s.ledger : DEFAULT_SETTINGS.ledger,
+		ledger: validLedger ? rawLedger : DEFAULT_SETTINGS.ledger,
 		profiles: Array.isArray(s.profiles) ? s.profiles.filter((p): p is Profile => !!p && typeof p.name === 'string' && typeof p.folder === 'string' && typeof p.keys === 'string' && typeof p.ledger === 'string') : [],
 	};
 }
