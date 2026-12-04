@@ -29,7 +29,24 @@ export class LedgerSettingTab extends PluginSettingTab {
 			{ name: 'Watch folder and exact keys', desc: `${this.plugin.settings.folder || 'Vault root'} • ${this.plugin.settings.keys}`, render: setting => { setting.addButton(b => b.setButtonText('Set watch').onClick(() => this.plugin.openWatch())); } },
 			{ name: 'Local ledger', desc: this.plugin.settings.ledger + '. Values can contain private data. This file is ordinary vault data.' },
 			{ name: 'Pending writes', desc: `${this.plugin.writer.pending} pending. A failed write stays in memory until retry or plugin unload.`, render: setting => { setting.addButton(b => b.setButtonText('Retry').onClick(() => this.plugin.flush())); } },
-			{ name: 'Pro catalog value', visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'property-change-ledger', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
+			{
+				name: 'Pro catalog value',
+				visible: () => !this.plugin.pro || proNoticeKind(this.plugin.pro) === 'pitch',
+				render: (setting: Setting) => {
+					setting.settingEl.empty();
+					renderProValueCard(setting.settingEl, {
+						pluginId: 'property-change-ledger',
+						surface: 'settings',
+						detail: PRO_UI.proSummary,
+						proFeatures: [
+							'Create named watch profiles for separate folders and ledgers',
+							'Export filtered property change history to CSV',
+							'View status change counts summarized by note',
+						],
+					});
+				},
+			},
+			...(this.plugin.pro ? sponsorsSettingItems(this.plugin.pro, PRO_UI) : []),
 		];
 	}
 }
